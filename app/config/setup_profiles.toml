@@ -32,7 +32,7 @@ description = "Embedded storage on this machine. No external services required."
 db_provider = "sqlite"
 sqlite_db_path = "cremind.db"
 service_name = "cremind-agent"
-agent_name = "Cremind Agent"
+agent_name = "NOVA"
 
 [local.embedding_config]
 enabled = false
@@ -68,7 +68,7 @@ description = "Storage services running as docker-compose siblings. Connects via
 db_provider = "postgres"
 sqlite_db_path = "cremind.db"
 service_name = "cremind-agent"
-agent_name = "Cremind Agent"
+agent_name = "NOVA"
 
 [docker.server_config.postgres]
 host = "postgres"
@@ -112,7 +112,7 @@ description = "External database and vector store. Provide your own endpoints."
 db_provider = "postgres"
 sqlite_db_path = "cremind.db"
 service_name = "cremind-agent"
-agent_name = "Cremind Agent"
+agent_name = "NOVA"
 
 [server.server_config.postgres]
 host = ""
@@ -165,7 +165,7 @@ description = "In-cluster PostgreSQL and (optional) vector DB over service DNS. 
 [kubernetes.server_config]
 db_provider = "postgres"
 service_name = "cremind-agent"
-agent_name = "Cremind Agent"
+agent_name = "NOVA"
 
 [kubernetes.server_config.postgres]
 deployment_mode = "external"
