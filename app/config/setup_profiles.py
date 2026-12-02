@@ -47,7 +47,7 @@ _DEFAULT_PROFILES: dict[str, dict[str, Any]] = {
             "db_provider": "sqlite",
             "sqlite_db_path": "cremind.db",
             "service_name": "cremind-agent",
-            "agent_name": "Cremind Agent",
+            "agent_name": "NOVA",
         },
         "embedding_config": {
             "enabled": False,
