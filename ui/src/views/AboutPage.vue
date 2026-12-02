@@ -13,8 +13,8 @@ const settingsStore = useSettingsStore();
 
 const APP_NAME =
   typeof window !== 'undefined' && !!window.cremind
-    ? 'Cremind App'
-    : 'Cremind Web UI';
+    ? 'NOVA App'
+    : 'NOVA Web UI';
 const UI_VERSION =
   typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
 
