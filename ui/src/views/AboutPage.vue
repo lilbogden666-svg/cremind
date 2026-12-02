@@ -127,7 +127,7 @@ function goBack() {
           <div class="identity-text">
             <div class="identity-name">{{ APP_NAME }}</div>
             <div class="identity-tagline">
-              Personal AI Assistant — server + CLI.
+              NOVA — personal AI assistant.
             </div>
           </div>
         </div>
