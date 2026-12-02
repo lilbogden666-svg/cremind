@@ -18,7 +18,7 @@ declare module 'vue-router' {
   }
 }
 
-const APP_NAME = __IS_ELECTRON__ ? 'Cremind App' : 'Cremind Web UI';
+const APP_NAME = __IS_ELECTRON__ ? 'NOVA App' : 'NOVA Web UI';
 
 /**
  * Consume an opaque, one-use cross-origin HTTPS handoff.
