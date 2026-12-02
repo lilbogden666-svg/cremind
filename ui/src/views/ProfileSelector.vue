@@ -226,8 +226,8 @@ async function handleLogin() {
   <div class="profile-selector" v-if="!checking">
     <div class="selector-container">
       <div class="selector-header">
-        <h1 class="selector-title">Cremind</h1>
-        <p class="selector-subtitle">Select a profile or log in</p>
+        <h1 class="selector-title">NOVA</h1>
+        <p class="selector-subtitle">Personal AI assistant</p>
       </div>
 
       <!-- Saved profiles -->
