@@ -1881,7 +1881,7 @@ async def main(
                 try:
                     return model_group_mgr.create_llm_for_model(profile=profile)
                 except Exception as e:  # noqa: BLE001
-                    logger.warning(f"Failed to create MCP LLM: {e}")
+                    logger.warning(f"Failed to create MCP LLM: {type(e).__name__}")
                     return None
 
             async def _connect_persisted_tool(tool_id: str) -> tuple[bool, str | None]:
