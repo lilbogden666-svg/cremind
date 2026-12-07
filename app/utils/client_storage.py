@@ -55,7 +55,7 @@ def _decode_jwt_exp(token: str) -> Optional[int]:
 
         return payload_dict.get('exp')
     except Exception as e:
-        logger.warning(f"Failed to decode JWT exp claim: {e}")
+        logger.warning(f"Failed to decode JWT exp claim: {type(e).__name__}")
         return None
 
 
