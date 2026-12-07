@@ -5,6 +5,7 @@ Manages MCP ClientSession lifecycle for both stdio and HTTP (streamable-http) tr
 
 import asyncio
 import os
+from urllib.parse import urlsplit
 from contextlib import AsyncExitStack
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +15,28 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.types import Tool as MCPTool
 
 from app.utils.logger import logger
+
+
+def safe_mcp_url(url: str) -> str:
+    """Return an origin-only MCP endpoint label safe for logs.
+
+    MCP URLs may carry bearer-like credentials in their path, query, or
+    user-info component. Keep the scheme and host for diagnostics, but never
+    emit those credential-bearing URL components.
+    """
+    try:
+        parsed = urlsplit(str(url))
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        if scheme not in {"http", "https"} or not hostname:
+            return "[redacted MCP endpoint]"
+        if ":" in hostname and not hostname.startswith("["):
+            hostname = f"[{hostname}]"
+        port = parsed.port
+        authority = f"{hostname}:{port}" if port is not None else hostname
+        return f"{scheme}://{authority}/[redacted]"
+    except (TypeError, ValueError):
+        return "[redacted MCP endpoint]"
 
 
 class MCPConnection:
@@ -79,7 +102,7 @@ class MCPConnection:
             url: The HTTP endpoint URL of the MCP server
             headers: Optional HTTP headers (e.g., Authorization)
         """
-        logger.info(f"Connecting to MCP server via HTTP: {url}")
+        logger.info(f"Connecting to MCP server via HTTP: {safe_mcp_url(url)}")
         self._url = url
         self._current_headers = headers
 
@@ -194,4 +217,4 @@ class MCPConnection:
         try:
             await self.exit_stack.aclose()
         except (Exception, asyncio.CancelledError) as e:
-            logger.warning(f"Error during MCP connection cleanup: {e}")
+            logger.warning(f"Error during MCP connection cleanup: {type(e).__name__}")
