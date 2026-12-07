@@ -30,7 +30,7 @@ from app.tools.base import (
 )
 from app.tools.mcp.mcp_agent_adapter import MCPAgentAdapter
 from app.tools.mcp.mcp_auth import MCPOAuthClient
-from app.tools.mcp.mcp_connection import MCPConnection
+from app.tools.mcp.mcp_connection import MCPConnection, redact_mcp_url, safe_mcp_url
 from app.utils.event_parser import parse_agent_events
 from app.utils.logger import logger
 
@@ -68,7 +68,7 @@ class MCPServerTool(Tool):
 
     @property
     def name(self) -> str:
-        return self._adapter.name or self._extra.get("server_name") or self._url
+        return self._adapter.name or self._extra.get("server_name") or derive_server_name(self._url)
 
     @property
     def description(self) -> str:
@@ -148,8 +148,9 @@ class MCPServerTool(Tool):
                 events.append(ev)
                 yield ToolStatusEvent(raw=ev)
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"MCP tool '{self.name}' failed")
-            yield ToolErrorEvent(message=str(e))
+            message = redact_mcp_url(str(e), self._url)
+            logger.error(f"MCP tool '{self.name}' failed: {message}")
+            yield ToolErrorEvent(message=message)
             return
 
         observation_text, token_usage, observation_parts = parse_agent_events(events)
@@ -236,7 +237,9 @@ async def _probe_http_status(url: str) -> int:
             resp = await client.post(url, json={"jsonrpc": "2.0", "method": "ping", "id": 1})
             return resp.status_code
     except Exception as e:  # noqa: BLE001
-        logger.debug(f"Probe to {url} failed: {e}")
+        logger.debug(
+            f"Probe to {safe_mcp_url(url)} failed: {redact_mcp_url(str(e), url)}"
+        )
         return 0
 
 
@@ -260,7 +263,7 @@ async def build_http_mcp_tool(
         has_auth = await mcp_auth.discover_auth_metadata()
         if not has_auth:
             raise RuntimeError(
-                f"MCP server at {url} requires auth but no OAuth metadata is exposed."
+                f"MCP server at {safe_mcp_url(url)} requires auth but no OAuth metadata is exposed."
             )
         server_name = stored_server_name or derive_server_name(url)
         mcp_auth.server_name = server_name
@@ -272,7 +275,7 @@ async def build_http_mcp_tool(
             connection=connection,
             llm=llm,
             mcp_auth=mcp_auth,
-            description=description or f"MCP Server at {url} (authentication required)",
+            description=description or f"MCP Server at {safe_mcp_url(url)} (authentication required)",
             name=server_name,
             on_first_connect=on_first_connect,
         )
@@ -282,7 +285,7 @@ async def build_http_mcp_tool(
         )
 
     if status == 0:
-        raise RuntimeError(f"MCP server at {url} is unreachable")
+        raise RuntimeError(f"MCP server at {safe_mcp_url(url)} is unreachable")
 
     # No auth required -- connect immediately and read tools
     connection = MCPConnection()
@@ -352,12 +355,12 @@ def build_mcp_stub(
     from a2a.types import AgentCapabilities
 
     fallback_desc = (
-        f"Connection failed: {error}" if error else (description or f"MCP server at {url}")
+        f"Connection failed: {error}" if error else (description or f"MCP server at {safe_mcp_url(url)}")
     )
     card = AgentCard(
         name=name,
         description=fallback_desc,
-        url=url,
+        url=safe_mcp_url(url),
         version="1.0.0",
         defaultInputModes=["text"],
         defaultOutputModes=["text"],
