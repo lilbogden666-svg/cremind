@@ -38,6 +38,22 @@ from app.tools.mcp.mcp_connection import MCPConnection
 from app.utils.logger import logger
 
 
+def _is_auth_error(exc: Exception) -> bool:
+    """Detect OAuth failures without exposing raw exception text to logs or callers."""
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None) or getattr(exc, "status_code", None)
+    if status_code == 401:
+        return True
+    # Some MCP transports wrap HTTP status details in the exception message.
+    # This value is inspected only in memory and must never be logged or returned.
+    message = str(exc).casefold()
+    return (
+        "401" in message
+        or "unauthorized" in message
+        or "authentication required" in message
+    )
+
+
 class MCPAgentAdapter:
     """Wraps an MCP server connection to behave like an A2A agent.
 
@@ -273,10 +289,8 @@ class MCPAgentAdapter:
                         "message": f"Tool '{tool_name}' did not respond within {tool_timeout} seconds.",
                     }
                 except Exception as e:
-                    error_str = f"{type(e).__name__}: MCP tool execution failed"
-                    # If auth error, try refreshing token and retry once
-                    if self._mcp_auth and ("401" in error_str or "unauthorized" in error_str.lower()
-                                           or "Authentication required" in error_str):
+                    # Keep OAuth refresh functional without exposing raw errors.
+                    if self._mcp_auth and _is_auth_error(e):
                         logger.info(f"Auth error for tool '{tool_name}', attempting token refresh...")
                         refreshed = await self._mcp_auth.refresh_access_token(profile)
                         if refreshed:
