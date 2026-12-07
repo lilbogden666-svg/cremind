@@ -53,7 +53,9 @@ class MCPServerTool(Tool):
         self._url = url
         self._owner_profile = owner_profile
         self._adapter = adapter
-        self._connection_error = connection_error
+        self._connection_error = (
+            redact_mcp_url(connection_error, url) if connection_error else None
+        )
         self._extra = extra or {}
 
     # ── identity ────────────────────────────────────────────────────────
