@@ -31,6 +31,7 @@ from app.events.settings_state_bus import publish_settings_state_changed
 from app.tools import ToolRegistry, ToolType
 from app.tools.mcp import (
     MCPServerTool,
+    safe_mcp_url,
     build_http_mcp_tool,
     build_mcp_stub,
     build_stdio_mcp_tool,
@@ -186,7 +187,7 @@ def get_agent_routes(
             try:
                 return mcp_llm_factory(profile=profile)
             except Exception as e:  # noqa: BLE001
-                logger.warning(f"mcp_llm_factory raised: {e}")
+                logger.warning(f"mcp_llm_factory raised: {type(e).__name__}")
         return None
 
     async def handle_list_agents(request: Request) -> JSONResponse:
@@ -248,7 +249,7 @@ def get_agent_routes(
             try:
                 parsed = _parse_mcp_json_config(json_config)
             except ValueError as e:
-                return JSONResponse({"error": f"Invalid MCP JSON config: {e}"}, status_code=400)
+                return JSONResponse({"error": "Invalid MCP JSON config"}, status_code=400)
             transport_type = parsed["transport_type"]
             if transport_type == "stdio":
                 try:
@@ -258,9 +259,9 @@ def get_agent_routes(
                         description=agent_description,
                     )
                 except Exception as e:  # noqa: BLE001
-                    logger.error(f"Failed to start stdio MCP server: {e}")
+                    logger.error(f"Failed to start stdio MCP server: {type(e).__name__}")
                     return JSONResponse(
-                        {"error": f"Failed to start stdio MCP server: {e}"},
+                        {"error": f"Failed to start stdio MCP server ({type(e).__name__})"},
                         status_code=400,
                     )
                 await registry.register_mcp(
@@ -291,8 +292,8 @@ def get_agent_routes(
                 description=agent_description,
             )
         except Exception as e:  # noqa: BLE001
-            logger.error(f"Failed to add MCP server at {url}: {e}")
-            return JSONResponse({"error": str(e)}, status_code=400)
+            logger.error(f"Failed to add MCP server at {safe_mcp_url(url)}: {type(e).__name__}")
+            return JSONResponse({"error": f"MCP connection failed ({type(e).__name__})"}, status_code=400)
         await registry.register_mcp(tool, source=tool.url, owner_profile=profile)
         if agent_description:
             config_manager.set_meta(tool.tool_id, profile, "description", agent_description)
@@ -321,7 +322,10 @@ def get_agent_routes(
                 if connection and hasattr(connection, "cleanup"):
                     await connection.cleanup()
             except Exception as e:  # noqa: BLE001
-                logger.warning(f"MCP connection cleanup for '{tool_id}' failed; proceeding with unregister: {e}")
+                logger.warning(
+                    f"MCP connection cleanup for '{tool_id}' failed; "
+                    f"proceeding with unregister ({type(e).__name__})"
+                )
         await registry.unregister(tool_id)
         publish_settings_state_changed(_profile_from_request(request))
         return JSONResponse({"success": True, "tool_id": tool_id})
@@ -354,7 +358,7 @@ def get_agent_routes(
         except KeyError:
             return JSONResponse({"error": f"Tool '{tool_id}' not found"}, status_code=404)
         except ValueError as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
+            return JSONResponse({"error": "Invalid tool configuration"}, status_code=400)
 
         if bool(enabled) and connect_persisted_tool is not None:
             tool = registry.get(tool_id)

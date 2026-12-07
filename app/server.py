@@ -125,6 +125,7 @@ from app.tools.builtin.exec_shell_autostart import run_autostart_on_boot
 from app.tools.mcp import (
     build_http_mcp_tool,
     build_mcp_stub,
+    safe_mcp_url,
     build_stdio_mcp_tool,
 )
 from app.skills import (
@@ -225,7 +226,7 @@ async def _connect_mcp_tool(
     try:
         llm = model_group_mgr.create_llm_for_model(profile=owner or "admin")
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"No LLM for MCP server '{url}': {e}")
+        logger.warning(f"No LLM for MCP server '{safe_mcp_url(url)}': {type(e).__name__}")
 
     tool = None
     if llm is not None:
@@ -245,7 +246,7 @@ async def _connect_mcp_tool(
                     owner_profile=owner,
                 )
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"MCP tool '{url}' unreachable: {e}")
+            logger.warning(f"MCP tool '{safe_mcp_url(url)}' unreachable: {type(e).__name__}")
     if tool is None:
         tool = build_mcp_stub(
             url=url,
@@ -348,8 +349,11 @@ async def connect_persisted_tool(
             logger.info(f"Lazy-connected tool '{tool_id}'")
             return True, None
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"Lazy connect failed for '{tool_id}'")
-            return False, str(e)
+            # Transport exceptions may embed credential-bearing MCP URLs.
+            logger.error(
+                f"Lazy connect failed for '{tool_id}': {type(e).__name__}"
+            )
+            return False, f"Connection failed ({type(e).__name__})"
 
     task = asyncio.create_task(_do())
     _pending_connects[tool_id] = task
@@ -1880,7 +1884,7 @@ async def main(
                 try:
                     return model_group_mgr.create_llm_for_model(profile=profile)
                 except Exception as e:  # noqa: BLE001
-                    logger.warning(f"Failed to create MCP LLM: {e}")
+                    logger.warning(f"Failed to create MCP LLM: {type(e).__name__}")
                     return None
 
             async def _connect_persisted_tool(tool_id: str) -> tuple[bool, str | None]:

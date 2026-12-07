@@ -38,6 +38,22 @@ from app.tools.mcp.mcp_connection import MCPConnection
 from app.utils.logger import logger
 
 
+def _is_auth_error(exc: Exception) -> bool:
+    """Detect OAuth failures without exposing raw exception text to logs or callers."""
+    response = getattr(exc, "response", None)
+    status_code = getattr(response, "status_code", None) or getattr(exc, "status_code", None)
+    if status_code == 401:
+        return True
+    # Some MCP transports wrap HTTP status details in the exception message.
+    # This value is inspected only in memory and must never be logged or returned.
+    message = str(exc).casefold()
+    return (
+        "401" in message
+        or "unauthorized" in message
+        or "authentication required" in message
+    )
+
+
 class MCPAgentAdapter:
     """Wraps an MCP server connection to behave like an A2A agent.
 
@@ -252,7 +268,10 @@ class MCPAgentAdapter:
                 if profile and "profile" in tool_args:
                     tool_args["profile"] = profile
 
-                logger.info(f"MCP adapter executing tool '{tool_name}' with args: {tool_args}")
+                logger.info(
+                    f"MCP adapter executing tool '{tool_name}' "
+                    f"(argument keys: {sorted(tool_args.keys())})"
+                )
 
                 tool_timeout = BaseConfig.MCP_TOOL_CALL_TIMEOUT
                 try:
@@ -270,10 +289,8 @@ class MCPAgentAdapter:
                         "message": f"Tool '{tool_name}' did not respond within {tool_timeout} seconds.",
                     }
                 except Exception as e:
-                    error_str = str(e)
-                    # If auth error, try refreshing token and retry once
-                    if self._mcp_auth and ("401" in error_str or "unauthorized" in error_str.lower()
-                                           or "Authentication required" in error_str):
+                    # Keep OAuth refresh functional without exposing raw errors.
+                    if self._mcp_auth and _is_auth_error(e):
                         logger.info(f"Auth error for tool '{tool_name}', attempting token refresh...")
                         refreshed = await self._mcp_auth.refresh_access_token(profile)
                         if refreshed:
@@ -298,11 +315,11 @@ class MCPAgentAdapter:
                                 }
                                 continue
                             except Exception as retry_e:
-                                logger.error(f"MCP tool '{tool_name}' failed after refresh: {retry_e}")
-                                tool_results[tool_name] = {"error": str(retry_e)}
+                                logger.error(f"MCP tool '{tool_name}' failed after refresh: {type(retry_e).__name__}")
+                                tool_results[tool_name] = {"error": f"MCP tool retry failed ({type(retry_e).__name__})"}
                                 continue
-                    logger.error(f"MCP tool '{tool_name}' failed: {e}")
-                    tool_results[tool_name] = {"error": str(e)}
+                    logger.error(f"MCP tool '{tool_name}' failed: {type(e).__name__}")
+                    tool_results[tool_name] = {"error": f"MCP tool execution failed ({type(e).__name__})"}
 
             # Build artifact parts from tool results.
             # Tools that return files use the ToolResultWithFiles format

@@ -55,7 +55,7 @@ def _decode_jwt_exp(token: str) -> Optional[int]:
 
         return payload_dict.get('exp')
     except Exception as e:
-        logger.warning(f"Failed to decode JWT exp claim: {e}")
+        logger.warning(f"Failed to decode JWT exp claim: {type(e).__name__}")
         return None
 
 
@@ -151,7 +151,7 @@ class DatabaseClientStorage(SyncStorageBase):
                     "created_at": now,
                 },
             )
-        logger.info(f"Token saved ({token_kind}): agent={safe_agent}, profile={profile}")
+        logger.info(f"Token saved ({token_kind}) for profile={profile}")
 
     def get_token(self, agent_name: str, profile: str,
                   agent_type: str = "a2a", token_kind: str = ACCESS_TOKEN) -> str:
@@ -180,7 +180,7 @@ class DatabaseClientStorage(SyncStorageBase):
                  "agent_type": agent_type, "token_kind": token_kind},
             )
             if cursor.rowcount > 0:
-                logger.info(f"Token deleted ({token_kind}): agent={safe_agent}, profile={profile}")
+                logger.info(f"Token deleted ({token_kind}) for profile={profile}")
                 return True
             return False
 

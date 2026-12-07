@@ -7,7 +7,7 @@ a unified :class:`Tool`.
 
 from app.tools.mcp.mcp_agent_adapter import MCPAgentAdapter
 from app.tools.mcp.mcp_auth import MCPOAuthClient
-from app.tools.mcp.mcp_connection import MCPConnection
+from app.tools.mcp.mcp_connection import MCPConnection, safe_mcp_url
 from app.tools.mcp.tool import (
     MCPServerTool,
     build_http_mcp_tool,
@@ -19,6 +19,7 @@ from app.tools.mcp.tool import (
 
 __all__ = [
     "MCPConnection",
+    "safe_mcp_url",
     "MCPAgentAdapter",
     "MCPOAuthClient",
     "MCPServerTool",

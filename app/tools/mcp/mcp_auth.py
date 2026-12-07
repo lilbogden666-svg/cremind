@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
+from app.tools.mcp.mcp_connection import safe_mcp_url
 from app.utils.client_storage import (
     get_auth_client_storage,
     ACCESS_TOKEN, REFRESH_TOKEN, DCR_CLIENT_ID, DCR_CLIENT_SECRET, SERVER_PROFILE,
@@ -42,12 +43,14 @@ class MCPOAuthClient:
         self._client_secret = client_secret
         self._extra_authorize_params = extra_authorize_params or {}
         self._pkce_verifiers: Dict[str, str] = {}  # state -> code_verifier
-        # Stable storage key derived from URL (never changes, unlike server_name)
+        # Never persist credential-bearing URL path/query/fragment components.
+        # The digest keeps distinct MCP endpoints isolated without exposing path secrets.
+        self._legacy_storage_key = self._legacy_url_to_storage_key(server_url)
         self._storage_key = self._url_to_storage_key(server_url)
 
     @staticmethod
-    def _url_to_storage_key(url: str) -> str:
-        """Derive a stable, filesystem-safe storage key from a URL."""
+    def _legacy_url_to_storage_key(url: str) -> str:
+        """Return the pre-redaction key so existing OAuth credentials can migrate."""
         parsed = urllib.parse.urlparse(url)
         host = parsed.hostname or "unknown"
         port = parsed.port
@@ -59,6 +62,42 @@ class MCPOAuthClient:
             key += f"_{path}"
         return key
 
+    @staticmethod
+    def _url_to_storage_key(url: str) -> str:
+        """Derive a stable opaque storage key without persisting URL secrets."""
+        parsed = urllib.parse.urlparse(url)
+        host = parsed.hostname or "unknown"
+        port = parsed.port
+        origin = f"{parsed.scheme}_{host}"
+        if port:
+            origin += f"_{port}"
+        # Query parameters can distinguish tenant-scoped endpoints too. Hash
+        # them together with the path; never persist either component verbatim.
+        endpoint_path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        path_digest = hashlib.sha256(endpoint_path.encode("utf-8")).hexdigest()[:20]
+        return f"{origin}_path_{path_digest}"
+
+    def _get_stored_token(self, profile: str, token_kind: str) -> str:
+        """Read a token and lazily migrate it from the legacy URL-derived key."""
+        token = self.storage.get_token(
+            self._storage_key, profile, agent_type="mcp", token_kind=token_kind
+        )
+        if token or self._legacy_storage_key == self._storage_key:
+            return token
+        legacy_token = self.storage.get_token(
+            self._legacy_storage_key, profile, agent_type="mcp", token_kind=token_kind
+        )
+        if legacy_token:
+            self.storage.save_token(
+                self._storage_key, profile, legacy_token,
+                agent_type="mcp", token_kind=token_kind
+            )
+            self.storage.delete_token(
+                self._legacy_storage_key, profile,
+                agent_type="mcp", token_kind=token_kind
+            )
+        return legacy_token
+
     def set_auth_metadata(self, metadata: Dict[str, Any]) -> None:
         """Set OAuth metadata directly (for stdio servers with known OAuth endpoints).
 
@@ -69,7 +108,7 @@ class MCPOAuthClient:
         self._auth_metadata = metadata
         logger.info(
             f"Set OAuth metadata for MCP server '{self.server_name}': "
-            f"authorization_endpoint={metadata.get('authorization_endpoint')}"
+            f"authorization_endpoint={safe_mcp_url(metadata.get('authorization_endpoint', ''))}"
         )
 
     async def discover_auth_metadata(self) -> bool:
@@ -86,17 +125,17 @@ class MCPOAuthClient:
                     self._auth_metadata = resp.json()
                     logger.info(
                         f"Discovered OAuth metadata for MCP server '{self.server_name}': "
-                        f"issuer={self._auth_metadata.get('issuer')}"
+                        f"issuer={safe_mcp_url(self._auth_metadata.get('issuer', ''))}"
                     )
                     return True
                 else:
                     logger.info(
-                        f"No OAuth metadata at {url} (status {resp.status_code}). "
+                        f"No OAuth metadata at {safe_mcp_url(url)} (status {resp.status_code}). "
                         f"MCP server '{self.server_name}' does not support authentication."
                     )
                     return False
         except Exception as e:
-            logger.info(f"Could not discover OAuth metadata for '{self.server_name}': {e}")
+            logger.info(f"Could not discover OAuth metadata for '{self.server_name}': {type(e).__name__}")
             return False
 
     async def register_client(self, redirect_uri: str) -> bool:
@@ -118,16 +157,12 @@ class MCPOAuthClient:
             return True  # No DCR needed
 
         # Check if we already have stored client credentials for this server
-        stored_client_id = self.storage.get_token(
-            self._storage_key, SERVER_PROFILE, agent_type="mcp", token_kind=DCR_CLIENT_ID
-        )
-        stored_client_secret = self.storage.get_token(
-            self._storage_key, SERVER_PROFILE, agent_type="mcp", token_kind=DCR_CLIENT_SECRET
-        )
+        stored_client_id = self._get_stored_token(SERVER_PROFILE, DCR_CLIENT_ID)
+        stored_client_secret = self._get_stored_token(SERVER_PROFILE, DCR_CLIENT_SECRET)
         if stored_client_id:
             self._client_id = stored_client_id
             self._client_secret = stored_client_secret or self._client_secret
-            logger.info(f"Using stored DCR credentials for '{self.server_name}': client_id={self._client_id}")
+            logger.info(f"Using stored DCR credentials for '{self.server_name}'")
             return True
 
         # Build registration request per RFC 7591
@@ -162,10 +197,9 @@ class MCPOAuthClient:
                                 self._storage_key, SERVER_PROFILE,
                                 new_client_secret, agent_type="mcp", token_kind=DCR_CLIENT_SECRET
                             )
-                        logger.info(
-                            f"DCR successful for '{self.server_name}': "
-                            f"client_id={self._client_id}"
-                        )
+                        # Client identifiers are operational metadata; avoid emitting
+                        # registration values in logs to keep OAuth diagnostics minimal.
+                        logger.info(f"DCR successful for '{self.server_name}'")
                         return True
                     else:
                         logger.error(f"DCR response missing client_id for '{self.server_name}'")
@@ -173,11 +207,11 @@ class MCPOAuthClient:
                 else:
                     logger.error(
                         f"DCR failed for '{self.server_name}': "
-                        f"status={resp.status_code}, body={resp.text}"
+                        f"status={resp.status_code}"
                     )
                     return False
         except Exception as e:
-            logger.error(f"DCR request failed for '{self.server_name}': {e}")
+            logger.error(f"DCR request failed for '{self.server_name}': {type(e).__name__}")
             return False
 
     def get_token(self, profile: Optional[str] = None) -> str:
@@ -185,8 +219,7 @@ class MCPOAuthClient:
         target_profile = profile if profile is not None else self.profile
         if target_profile == self.profile and self.token:
             return self.token
-        token = self.storage.get_token(self._storage_key, target_profile,
-                                       agent_type="mcp", token_kind=ACCESS_TOKEN)
+        token = self._get_stored_token(target_profile, ACCESS_TOKEN)
         if target_profile == self.profile:
             self.token = token
         return token
@@ -274,7 +307,7 @@ class MCPOAuthClient:
                 if len(parts) >= 2:
                     profile = parts[1]
             except Exception as e:
-                logger.warning(f"Failed to decode profile from state: {e}")
+                logger.warning(f"Failed to decode profile from state: {type(e).__name__}")
 
         target_profile = profile if profile is not None else self.profile
 
@@ -329,7 +362,7 @@ class MCPOAuthClient:
                     logger.error("No access_token in MCP OAuth response")
                     return False
         except Exception as e:
-            logger.error(f"MCP OAuth callback failed for '{self.server_name}': {e}")
+            logger.error(f"MCP OAuth callback failed for '{self.server_name}': {type(e).__name__}")
             return False
 
     async def refresh_access_token(self, profile: Optional[str] = None) -> bool:
@@ -347,9 +380,7 @@ class MCPOAuthClient:
         if not token_endpoint:
             return False
 
-        refresh_token = self.storage.get_token(
-            self._storage_key, target_profile, agent_type="mcp", token_kind=REFRESH_TOKEN
-        )
+        refresh_token = self._get_stored_token(target_profile, REFRESH_TOKEN)
         if not refresh_token:
             logger.warning(f"No refresh token for '{self.server_name}' (profile: {target_profile})")
             return False
@@ -384,13 +415,17 @@ class MCPOAuthClient:
                     return True
                 return False
         except Exception as e:
-            logger.error(f"Token refresh failed for '{self.server_name}': {e}")
+            logger.error(f"Token refresh failed for '{self.server_name}': {type(e).__name__}")
             return False
 
     def unlink_token(self, profile: Optional[str] = None) -> bool:
         """Remove the stored authentication token and refresh token."""
         target_profile = profile if profile is not None else self.profile
         try:
+            # Migrate legacy rows first so unlink cannot leave an old credential
+            # behind that would be silently restored on the next authentication.
+            self._get_stored_token(target_profile, ACCESS_TOKEN)
+            self._get_stored_token(target_profile, REFRESH_TOKEN)
             success = self.storage.delete_token(self._storage_key, target_profile,
                                                 agent_type="mcp", token_kind=ACCESS_TOKEN)
             # Also delete refresh token
@@ -401,6 +436,6 @@ class MCPOAuthClient:
                 logger.info(f"MCP token unlinked for '{self.server_name}' (profile: {target_profile})")
             return success
         except Exception as e:
-            logger.error(f"Failed to unlink MCP token for '{self.server_name}': {e}")
+            logger.error(f"Failed to unlink MCP token for '{self.server_name}': {type(e).__name__}")
             return False
 
