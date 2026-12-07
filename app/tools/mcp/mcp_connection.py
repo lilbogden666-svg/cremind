@@ -238,4 +238,5 @@ class MCPConnection:
         try:
             await self.exit_stack.aclose()
         except (Exception, asyncio.CancelledError) as e:
-            logger.warning(f"Error during MCP connection cleanup: {e}")
+            message = redact_mcp_url(str(e), self._url)
+            logger.warning(f"Error during MCP connection cleanup: {message}")
