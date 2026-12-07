@@ -60,7 +60,7 @@ class MCPConnection:
             args: Command arguments (e.g., ["app/mcp/stdio/weather.py"])
             env: Optional environment variables (merged with os.environ)
         """
-        logger.info(f"Connecting to MCP server via stdio: {command} {' '.join(args)}")
+        logger.info(f"Connecting to MCP server via stdio: {command} (argument count: {len(args)})")
 
         merged_env = dict(os.environ)
         if env:
