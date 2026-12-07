@@ -20,3 +20,47 @@ def test_auth_error_detects_wrapped_mcp_auth_messages():
 def test_auth_error_rejects_non_auth_failures():
     assert not _is_auth_error(RuntimeError("invalid tool arguments"))
     assert not _is_auth_error(TimeoutError("request timed out"))
+
+
+
+def test_mcp_oauth_storage_key_does_not_expose_credential_path():
+    from app.tools.mcp.mcp_auth import MCPOAuthClient
+
+    secret_url = "https://hanami.su/mcp/k/super-secret-key"
+    storage_key = MCPOAuthClient._url_to_storage_key(secret_url)
+
+    assert "super-secret-key" not in storage_key
+    assert MCPOAuthClient._url_to_storage_key(
+        "https://hanami.su/mcp/k/another-secret"
+    ) != storage_key
+
+
+def test_mcp_oauth_storage_key_migrates_legacy_credentials():
+    from app.tools.mcp.mcp_auth import MCPOAuthClient, ACCESS_TOKEN
+
+    class FakeStorage:
+        def __init__(self):
+            self.values = {("legacy-secret-path", "default", ACCESS_TOKEN): "existing-token"}
+            self.saved = []
+            self.deleted = []
+
+        def get_token(self, agent_name, profile, agent_type="mcp", token_kind=ACCESS_TOKEN):
+            return self.values.get((agent_name, profile, token_kind), "")
+
+        def save_token(self, agent_name, profile, token, agent_type="mcp", token_kind=ACCESS_TOKEN):
+            self.saved.append((agent_name, profile, token, token_kind))
+            self.values[(agent_name, profile, token_kind)] = token
+
+        def delete_token(self, agent_name, profile, agent_type="mcp", token_kind=ACCESS_TOKEN):
+            self.deleted.append((agent_name, profile, token_kind))
+            self.values.pop((agent_name, profile, token_kind), None)
+            return True
+
+    client = MCPOAuthClient.__new__(MCPOAuthClient)
+    client.storage = FakeStorage()
+    client._storage_key = "opaque-new-key"
+    client._legacy_storage_key = "legacy-secret-path"
+
+    assert client._get_stored_token("default", ACCESS_TOKEN) == "existing-token"
+    assert client.storage.values[("opaque-new-key", "default", ACCESS_TOKEN)] == "existing-token"
+    assert ("legacy-secret-path", "default", ACCESS_TOKEN) in client.storage.deleted
