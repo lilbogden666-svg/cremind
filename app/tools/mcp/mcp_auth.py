@@ -163,10 +163,9 @@ class MCPOAuthClient:
                                 self._storage_key, SERVER_PROFILE,
                                 new_client_secret, agent_type="mcp", token_kind=DCR_CLIENT_SECRET
                             )
-                        logger.info(
-                            f"DCR successful for '{self.server_name}': "
-                            f"client_id={self._client_id}"
-                        )
+                        # Client identifiers are operational metadata; avoid emitting
+                        # registration values in logs to keep OAuth diagnostics minimal.
+                        logger.info(f"DCR successful for '{self.server_name}'")
                         return True
                     else:
                         logger.error(f"DCR response missing client_id for '{self.server_name}'")
