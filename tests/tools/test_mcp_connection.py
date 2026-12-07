@@ -27,7 +27,7 @@ from mcp.types import (
     Tool,
 )
 
-from app.tools.mcp.mcp_connection import MCPConnection
+from app.tools.mcp.mcp_connection import MCPConnection, safe_mcp_url
 
 
 def _create_mock_init_result(
@@ -54,6 +54,25 @@ def _create_mock_tools_result(tool_names: list[str]) -> ListToolsResult:
             for t_name in tool_names
         ]
     )
+
+
+def test_safe_mcp_url_redacts_credentials_path_query_and_fragment():
+    endpoint = "https://user:pass@hanami.su/mcp/k/super-secret?api_key=another-secret#fragment"
+
+    safe = safe_mcp_url(endpoint)
+
+    assert safe == "https://hanami.su/[redacted]"
+    for secret in ("user", "pass", "super-secret", "another-secret", "fragment"):
+        assert secret not in safe
+
+
+def test_safe_mcp_url_preserves_ipv6_host_and_port():
+    assert safe_mcp_url("http://[2001:db8::1]:8443/mcp/secret") == "http://[2001:db8::1]:8443/[redacted]"
+
+
+def test_safe_mcp_url_fails_closed_for_invalid_or_non_http_urls():
+    assert safe_mcp_url("not a url") == "[redacted MCP endpoint]"
+    assert safe_mcp_url("file:///tmp/secret") == "[redacted MCP endpoint]"
 
 
 def test_initial_state():
