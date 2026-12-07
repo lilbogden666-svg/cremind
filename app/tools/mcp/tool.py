@@ -355,13 +355,14 @@ def build_mcp_stub(
     """Build a stub MCPServerTool (disabled or connection-failed)."""
     from a2a.types import AgentCapabilities
 
-    fallback_desc = (
-        f"Connection failed: {error}" if error else (description or f"MCP server at {url}")
-    )
+    # Stub cards and tool errors can be surfaced to the UI/LLM. Never
+    # propagate raw endpoint URLs or transport exception text into them.
+    safe_error = "MCP server is unavailable"
+    fallback_desc = description or f"{safe_error}: {safe_mcp_url(url)}"
     card = AgentCard(
         name=name,
         description=fallback_desc,
-        url=url,
+        url=safe_mcp_url(url),
         version="1.0.0",
         defaultInputModes=["text"],
         defaultOutputModes=["text"],
@@ -394,7 +395,7 @@ def build_mcp_stub(
     stub = _StubAdapter()
     tool = MCPServerTool(
         url=url, owner_profile=owner_profile, adapter=stub,  # type: ignore[arg-type]
-        connection_error=error,
+        connection_error=safe_error,
         extra=extra,
     )
     return tool
