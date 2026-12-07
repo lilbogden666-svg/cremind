@@ -122,6 +122,7 @@ from app.tools.builtin import (
 from app.channels.sidecars.bootstrap import start_background_bootstrap
 from app.tools.builtin.exec_shell import cleanup_stdout_on_startup
 from app.tools.builtin.exec_shell_autostart import run_autostart_on_boot
+from app.tools.mcp.mcp_connection import redact_mcp_url, safe_mcp_url
 from app.tools.mcp import (
     build_http_mcp_tool,
     build_mcp_stub,
@@ -225,7 +226,10 @@ async def _connect_mcp_tool(
     try:
         llm = model_group_mgr.create_llm_for_model(profile=owner or "admin")
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"No LLM for MCP server '{url}': {e}")
+        logger.warning(
+            f"No LLM for MCP server '{safe_mcp_url(url)}': "
+            f"{redact_mcp_url(str(e), url)}"
+        )
 
     tool = None
     if llm is not None:
@@ -245,7 +249,10 @@ async def _connect_mcp_tool(
                     owner_profile=owner,
                 )
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"MCP tool '{url}' unreachable: {e}")
+            logger.warning(
+                f"MCP tool '{safe_mcp_url(url)}' unreachable: "
+                f"{redact_mcp_url(str(e), url)}"
+            )
     if tool is None:
         tool = build_mcp_stub(
             url=url,
