@@ -358,7 +358,7 @@ def build_mcp_stub(
     # Stub cards and tool errors can be surfaced to the UI/LLM. Never
     # propagate raw endpoint URLs or transport exception text into them.
     safe_error = "MCP server is unavailable"
-    fallback_desc = description or f"{safe_error}: {safe_mcp_url(url)}"
+    fallback_desc = f"{safe_error}: {safe_mcp_url(url)}"
     card = AgentCard(
         name=name,
         description=fallback_desc,
