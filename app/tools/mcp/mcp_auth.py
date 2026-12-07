@@ -71,7 +71,10 @@ class MCPOAuthClient:
         origin = f"{parsed.scheme}_{host}"
         if port:
             origin += f"_{port}"
-        path_digest = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()[:20]
+        # Query parameters can distinguish tenant-scoped endpoints too. Hash
+        # them together with the path; never persist either component verbatim.
+        endpoint_path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        path_digest = hashlib.sha256(endpoint_path.encode("utf-8")).hexdigest()[:20]
         return f"{origin}_path_{path_digest}"
 
     def _get_stored_token(self, profile: str, token_kind: str) -> str:
