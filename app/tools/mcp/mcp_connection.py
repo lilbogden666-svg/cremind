@@ -5,7 +5,7 @@ Manages MCP ClientSession lifecycle for both stdio and HTTP (streamable-http) tr
 
 import asyncio
 import os
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from contextlib import AsyncExitStack
 from typing import Any, Dict, List, Optional
 
@@ -44,8 +44,15 @@ def redact_mcp_url(message: str, url: str) -> str:
         return redacted
     if parsed.path and parsed.path != "/":
         redacted = redacted.replace(parsed.path, "/[redacted]")
+        # Some HTTP clients include only the final credential segment in errors.
+        for segment in parsed.path.strip("/").split("/"):
+            if len(segment) >= 8:
+                redacted = redacted.replace(segment, "[redacted]")
     if parsed.query:
         redacted = redacted.replace(parsed.query, "[redacted]")
+        for _key, value in parse_qsl(parsed.query, keep_blank_values=True):
+            if len(value) >= 8:
+                redacted = redacted.replace(value, "[redacted]")
     return redacted
 
 
