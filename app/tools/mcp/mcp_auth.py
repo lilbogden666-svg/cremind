@@ -43,12 +43,14 @@ class MCPOAuthClient:
         self._client_secret = client_secret
         self._extra_authorize_params = extra_authorize_params or {}
         self._pkce_verifiers: Dict[str, str] = {}  # state -> code_verifier
-        # Stable storage key derived from URL (never changes, unlike server_name)
+        # Never persist credential-bearing URL path/query/fragment components.
+        # The digest keeps distinct MCP endpoints isolated without exposing path secrets.
+        self._legacy_storage_key = self._legacy_url_to_storage_key(server_url)
         self._storage_key = self._url_to_storage_key(server_url)
 
     @staticmethod
-    def _url_to_storage_key(url: str) -> str:
-        """Derive a stable, filesystem-safe storage key from a URL."""
+    def _legacy_url_to_storage_key(url: str) -> str:
+        """Return the pre-redaction key so existing OAuth credentials can migrate."""
         parsed = urllib.parse.urlparse(url)
         host = parsed.hostname or "unknown"
         port = parsed.port
@@ -59,6 +61,39 @@ class MCPOAuthClient:
         if path:
             key += f"_{path}"
         return key
+
+    @staticmethod
+    def _url_to_storage_key(url: str) -> str:
+        """Derive a stable opaque storage key without persisting URL secrets."""
+        parsed = urllib.parse.urlparse(url)
+        host = parsed.hostname or "unknown"
+        port = parsed.port
+        origin = f"{parsed.scheme}_{host}"
+        if port:
+            origin += f"_{port}"
+        path_digest = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()[:20]
+        return f"{origin}_path_{path_digest}"
+
+    def _get_stored_token(self, profile: str, token_kind: str) -> str:
+        """Read a token and lazily migrate it from the legacy URL-derived key."""
+        token = self.storage.get_token(
+            self._storage_key, profile, agent_type="mcp", token_kind=token_kind
+        )
+        if token or self._legacy_storage_key == self._storage_key:
+            return token
+        legacy_token = self.storage.get_token(
+            self._legacy_storage_key, profile, agent_type="mcp", token_kind=token_kind
+        )
+        if legacy_token:
+            self.storage.save_token(
+                self._storage_key, profile, legacy_token,
+                agent_type="mcp", token_kind=token_kind
+            )
+            self.storage.delete_token(
+                self._legacy_storage_key, profile,
+                agent_type="mcp", token_kind=token_kind
+            )
+        return legacy_token
 
     def set_auth_metadata(self, metadata: Dict[str, Any]) -> None:
         """Set OAuth metadata directly (for stdio servers with known OAuth endpoints).
@@ -119,12 +154,8 @@ class MCPOAuthClient:
             return True  # No DCR needed
 
         # Check if we already have stored client credentials for this server
-        stored_client_id = self.storage.get_token(
-            self._storage_key, SERVER_PROFILE, agent_type="mcp", token_kind=DCR_CLIENT_ID
-        )
-        stored_client_secret = self.storage.get_token(
-            self._storage_key, SERVER_PROFILE, agent_type="mcp", token_kind=DCR_CLIENT_SECRET
-        )
+        stored_client_id = self._get_stored_token(SERVER_PROFILE, DCR_CLIENT_ID)
+        stored_client_secret = self._get_stored_token(SERVER_PROFILE, DCR_CLIENT_SECRET)
         if stored_client_id:
             self._client_id = stored_client_id
             self._client_secret = stored_client_secret or self._client_secret
@@ -185,8 +216,7 @@ class MCPOAuthClient:
         target_profile = profile if profile is not None else self.profile
         if target_profile == self.profile and self.token:
             return self.token
-        token = self.storage.get_token(self._storage_key, target_profile,
-                                       agent_type="mcp", token_kind=ACCESS_TOKEN)
+        token = self._get_stored_token(target_profile, ACCESS_TOKEN)
         if target_profile == self.profile:
             self.token = token
         return token
@@ -347,9 +377,7 @@ class MCPOAuthClient:
         if not token_endpoint:
             return False
 
-        refresh_token = self.storage.get_token(
-            self._storage_key, target_profile, agent_type="mcp", token_kind=REFRESH_TOKEN
-        )
+        refresh_token = self._get_stored_token(target_profile, REFRESH_TOKEN)
         if not refresh_token:
             logger.warning(f"No refresh token for '{self.server_name}' (profile: {target_profile})")
             return False
