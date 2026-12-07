@@ -5,6 +5,7 @@ Manages MCP ClientSession lifecycle for both stdio and HTTP (streamable-http) tr
 
 import asyncio
 import os
+from urllib.parse import urlsplit
 from contextlib import AsyncExitStack
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +15,38 @@ from mcp.client.streamable_http import streamablehttp_client
 from mcp.types import Tool as MCPTool
 
 from app.utils.logger import logger
+
+
+def safe_mcp_url(url: str) -> str:
+    """Return only the origin of an MCP URL; paths and queries may contain credentials."""
+    try:
+        parsed = urlsplit(url)
+        if not parsed.scheme or not parsed.hostname:
+            return "MCP endpoint"
+        host = parsed.hostname
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        port = f":{parsed.port}" if parsed.port else ""
+        return f"{parsed.scheme.lower()}://{host}{port}"
+    except (TypeError, ValueError):
+        return "MCP endpoint"
+
+
+def redact_mcp_url(message: str, url: str) -> str:
+    """Remove an MCP endpoint's path/query secrets from errors and log messages."""
+    if not message or not url:
+        return message
+    safe_origin = safe_mcp_url(url)
+    redacted = message.replace(url, safe_origin)
+    try:
+        parsed = urlsplit(url)
+    except (TypeError, ValueError):
+        return redacted
+    if parsed.path and parsed.path != "/":
+        redacted = redacted.replace(parsed.path, "/[redacted]")
+    if parsed.query:
+        redacted = redacted.replace(parsed.query, "[redacted]")
+    return redacted
 
 
 class MCPConnection:
@@ -79,13 +112,17 @@ class MCPConnection:
             url: The HTTP endpoint URL of the MCP server
             headers: Optional HTTP headers (e.g., Authorization)
         """
-        logger.info(f"Connecting to MCP server via HTTP: {url}")
+        logger.info(f"Connecting to MCP server via HTTP: {safe_mcp_url(url)}")
         self._url = url
         self._current_headers = headers
 
-        http_transport = await self.exit_stack.enter_async_context(
-            streamablehttp_client(url, headers=headers)
-        )
+        try:
+            http_transport = await self.exit_stack.enter_async_context(
+                streamablehttp_client(url, headers=headers)
+            )
+        except Exception as exc:
+            # MCP endpoints often embed bearer-like keys in the path or query.
+            raise RuntimeError(redact_mcp_url(str(exc), url)) from None
         read, write, _ = http_transport
         self.session = await self.exit_stack.enter_async_context(
             ClientSession(read, write)
