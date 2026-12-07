@@ -349,8 +349,11 @@ async def connect_persisted_tool(
             logger.info(f"Lazy-connected tool '{tool_id}'")
             return True, None
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"Lazy connect failed for '{tool_id}'")
-            return False, str(e)
+            # Transport exceptions may embed credential-bearing MCP URLs.
+            logger.error(
+                f"Lazy connect failed for '{tool_id}': {type(e).__name__}"
+            )
+            return False, f"Connection failed ({type(e).__name__})"
 
     task = asyncio.create_task(_do())
     _pending_connects[tool_id] = task
