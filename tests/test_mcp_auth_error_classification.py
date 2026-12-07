@@ -103,3 +103,24 @@ def test_unlink_migrates_and_removes_legacy_access_and_refresh_tokens():
     assert not any(key[0] == "legacy-secret-path" for key in client.storage.values)
     assert not any(key[0] == "opaque-new-key" for key in client.storage.values)
     assert client.token is None
+
+
+
+def test_mcp_stub_card_and_user_error_do_not_expose_endpoint_secrets():
+    from app.tools.mcp.tool import build_mcp_stub
+
+    secret_url = "https://example.invalid/mcp/k/super-secret?token=hidden"
+    stub = build_mcp_stub(
+        url=secret_url,
+        name="Example MCP",
+        owner_profile=None,
+        error=secret_url,
+        description=secret_url,
+    )
+    card = stub._adapter.create_synthetic_card()
+
+    assert "super-secret" not in str(card.url)
+    assert "token=hidden" not in str(card.url)
+    assert "super-secret" not in card.description
+    assert "token=hidden" not in card.description
+    assert "super-secret" not in (stub.connection_error or "")
