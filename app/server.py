@@ -125,6 +125,7 @@ from app.tools.builtin.exec_shell_autostart import run_autostart_on_boot
 from app.tools.mcp import (
     build_http_mcp_tool,
     build_mcp_stub,
+    safe_mcp_url,
     build_stdio_mcp_tool,
 )
 from app.skills import (
@@ -225,7 +226,7 @@ async def _connect_mcp_tool(
     try:
         llm = model_group_mgr.create_llm_for_model(profile=owner or "admin")
     except Exception as e:  # noqa: BLE001
-        logger.warning(f"No LLM for MCP server '{url}': {e}")
+        logger.warning(f"No LLM for MCP server '{safe_mcp_url(url)}': {type(e).__name__}")
 
     tool = None
     if llm is not None:
@@ -245,7 +246,7 @@ async def _connect_mcp_tool(
                     owner_profile=owner,
                 )
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"MCP tool '{url}' unreachable: {e}")
+            logger.warning(f"MCP tool '{safe_mcp_url(url)}' unreachable: {type(e).__name__}")
     if tool is None:
         tool = build_mcp_stub(
             url=url,
