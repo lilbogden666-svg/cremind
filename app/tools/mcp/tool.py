@@ -201,8 +201,9 @@ class MCPServerTool(Tool):
                 events.append(ev)
                 yield ToolStatusEvent(raw=ev)
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"MCP tool '{self.name}' failed")
-            yield ToolErrorEvent(message=str(e))
+            message = redact_mcp_url(str(e), self._url)
+            logger.error(f"MCP tool '{self.name}' failed: {message}")
+            yield ToolErrorEvent(message=message)
             return
 
         observation_text, token_usage, observation_parts = parse_agent_events(events)
@@ -354,8 +355,9 @@ def build_mcp_stub(
     """Build a stub MCPServerTool (disabled or connection-failed)."""
     from a2a.types import AgentCapabilities
 
+    safe_error = redact_mcp_url(error, url) if error else None
     fallback_desc = (
-        f"Connection failed: {error}" if error else (description or f"MCP server at {safe_mcp_url(url)}")
+        f"Connection failed: {safe_error}" if safe_error else (description or f"MCP server at {safe_mcp_url(url)}")
     )
     card = AgentCard(
         name=name,
