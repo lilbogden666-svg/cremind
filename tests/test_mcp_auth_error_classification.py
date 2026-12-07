@@ -33,6 +33,12 @@ def test_mcp_oauth_storage_key_does_not_expose_credential_path():
     assert MCPOAuthClient._url_to_storage_key(
         "https://hanami.su/mcp/k/another-secret"
     ) != storage_key
+    query_url = "https://hanami.su/mcp?api_key=query-secret"
+    query_key = MCPOAuthClient._url_to_storage_key(query_url)
+    assert "query-secret" not in query_key
+    assert query_key != MCPOAuthClient._url_to_storage_key(
+        "https://hanami.su/mcp?api_key=other-secret"
+    )
 
 
 def test_mcp_oauth_storage_key_migrates_legacy_credentials():
