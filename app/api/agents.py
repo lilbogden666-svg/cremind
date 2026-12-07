@@ -31,6 +31,7 @@ from app.events.settings_state_bus import publish_settings_state_changed
 from app.tools import ToolRegistry, ToolType
 from app.tools.mcp import (
     MCPServerTool,
+    safe_mcp_url,
     build_http_mcp_tool,
     build_mcp_stub,
     build_stdio_mcp_tool,
@@ -291,7 +292,7 @@ def get_agent_routes(
                 description=agent_description,
             )
         except Exception as e:  # noqa: BLE001
-            logger.error(f"Failed to add MCP server at {url}: {e}")
+            logger.error(f"Failed to add MCP server at {safe_mcp_url(url)}: {type(e).__name__}")
             return JSONResponse({"error": str(e)}, status_code=400)
         await registry.register_mcp(tool, source=tool.url, owner_profile=profile)
         if agent_description:
