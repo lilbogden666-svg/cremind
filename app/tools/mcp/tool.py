@@ -148,8 +148,10 @@ class MCPServerTool(Tool):
                 events.append(ev)
                 yield ToolStatusEvent(raw=ev)
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"MCP tool '{self.name}' failed")
-            yield ToolErrorEvent(message=str(e))
+            logger.error(f"MCP tool '{self.name}' failed: {type(e).__name__}")
+            yield ToolErrorEvent(
+                message=f"MCP tool execution failed ({type(e).__name__}). Check server configuration and logs."
+            )
             return
 
         observation_text, token_usage, observation_parts = parse_agent_events(events)
@@ -200,8 +202,10 @@ class MCPServerTool(Tool):
                 events.append(ev)
                 yield ToolStatusEvent(raw=ev)
         except Exception as e:  # noqa: BLE001
-            logger.exception(f"MCP tool '{self.name}' failed")
-            yield ToolErrorEvent(message=str(e))
+            logger.error(f"MCP tool '{self.name}' failed: {type(e).__name__}")
+            yield ToolErrorEvent(
+                message=f"MCP tool execution failed ({type(e).__name__}). Check server configuration and logs."
+            )
             return
 
         observation_text, token_usage, observation_parts = parse_agent_events(events)
@@ -260,7 +264,7 @@ async def build_http_mcp_tool(
         has_auth = await mcp_auth.discover_auth_metadata()
         if not has_auth:
             raise RuntimeError(
-                f"MCP server at {url} requires auth but no OAuth metadata is exposed."
+                f"MCP server at {safe_mcp_url(url)} requires auth but no OAuth metadata is exposed."
             )
         server_name = stored_server_name or derive_server_name(url)
         mcp_auth.server_name = server_name
@@ -272,7 +276,7 @@ async def build_http_mcp_tool(
             connection=connection,
             llm=llm,
             mcp_auth=mcp_auth,
-            description=description or f"MCP Server at {url} (authentication required)",
+            description=description or f"MCP Server at {safe_mcp_url(url)} (authentication required)",
             name=server_name,
             on_first_connect=on_first_connect,
         )
@@ -282,7 +286,7 @@ async def build_http_mcp_tool(
         )
 
     if status == 0:
-        raise RuntimeError(f"MCP server at {url} is unreachable")
+        raise RuntimeError(f"MCP server at {safe_mcp_url(url)} is unreachable")
 
     # No auth required -- connect immediately and read tools
     connection = MCPConnection()
