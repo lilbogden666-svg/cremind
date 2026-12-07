@@ -68,7 +68,7 @@ class MCPServerTool(Tool):
 
     @property
     def name(self) -> str:
-        return self._adapter.name or self._extra.get("server_name") or self._url
+        return self._adapter.name or self._extra.get("server_name") or derive_server_name(self._url)
 
     @property
     def description(self) -> str:
