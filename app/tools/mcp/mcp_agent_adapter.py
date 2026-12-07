@@ -34,7 +34,7 @@ from a2a.types import (
 from app.config.settings import BaseConfig
 from app.lib.llm.base import LLMProvider
 from app.tools.mcp.mcp_auth import MCPOAuthClient
-from app.tools.mcp.mcp_connection import MCPConnection
+from app.tools.mcp.mcp_connection import MCPConnection, redact_mcp_url
 from app.utils.logger import logger
 
 
@@ -270,7 +270,7 @@ class MCPAgentAdapter:
                         "message": f"Tool '{tool_name}' did not respond within {tool_timeout} seconds.",
                     }
                 except Exception as e:
-                    error_str = str(e)
+                    error_str = redact_mcp_url(str(e), self._connection.url)
                     # If auth error, try refreshing token and retry once
                     if self._mcp_auth and ("401" in error_str or "unauthorized" in error_str.lower()
                                            or "Authentication required" in error_str):
@@ -298,11 +298,12 @@ class MCPAgentAdapter:
                                 }
                                 continue
                             except Exception as retry_e:
-                                logger.error(f"MCP tool '{tool_name}' failed after refresh: {retry_e}")
-                                tool_results[tool_name] = {"error": str(retry_e)}
+                                retry_error = redact_mcp_url(str(retry_e), self._connection.url)
+                                logger.error(f"MCP tool '{tool_name}' failed after refresh: {retry_error}")
+                                tool_results[tool_name] = {"error": retry_error}
                                 continue
-                    logger.error(f"MCP tool '{tool_name}' failed: {e}")
-                    tool_results[tool_name] = {"error": str(e)}
+                    logger.error(f"MCP tool '{tool_name}' failed: {error_str}")
+                    tool_results[tool_name] = {"error": error_str}
 
             # Build artifact parts from tool results.
             # Tools that return files use the ToolResultWithFiles format
