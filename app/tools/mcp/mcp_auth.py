@@ -419,6 +419,10 @@ class MCPOAuthClient:
         """Remove the stored authentication token and refresh token."""
         target_profile = profile if profile is not None else self.profile
         try:
+            # Migrate legacy rows first so unlink cannot leave an old credential
+            # behind that would be silently restored on the next authentication.
+            self._get_stored_token(target_profile, ACCESS_TOKEN)
+            self._get_stored_token(target_profile, REFRESH_TOKEN)
             success = self.storage.delete_token(self._storage_key, target_profile,
                                                 agent_type="mcp", token_kind=ACCESS_TOKEN)
             # Also delete refresh token
