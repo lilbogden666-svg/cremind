@@ -30,7 +30,7 @@ from app.tools.base import (
 )
 from app.tools.mcp.mcp_agent_adapter import MCPAgentAdapter
 from app.tools.mcp.mcp_auth import MCPOAuthClient
-from app.tools.mcp.mcp_connection import MCPConnection
+from app.tools.mcp.mcp_connection import MCPConnection, safe_mcp_url
 from app.utils.event_parser import parse_agent_events
 from app.utils.logger import logger
 
@@ -236,7 +236,7 @@ async def _probe_http_status(url: str) -> int:
             resp = await client.post(url, json={"jsonrpc": "2.0", "method": "ping", "id": 1})
             return resp.status_code
     except Exception as e:  # noqa: BLE001
-        logger.debug(f"Probe to {url} failed: {e}")
+        logger.debug(f"Probe to {safe_mcp_url(url)} failed: {type(e).__name__}")
         return 0
 
 
