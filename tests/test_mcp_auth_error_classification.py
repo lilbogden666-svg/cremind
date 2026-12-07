@@ -64,3 +64,36 @@ def test_mcp_oauth_storage_key_migrates_legacy_credentials():
     assert client._get_stored_token("default", ACCESS_TOKEN) == "existing-token"
     assert client.storage.values[("opaque-new-key", "default", ACCESS_TOKEN)] == "existing-token"
     assert ("legacy-secret-path", "default", ACCESS_TOKEN) in client.storage.deleted
+
+
+
+def test_unlink_migrates_and_removes_legacy_access_and_refresh_tokens():
+    from app.tools.mcp.mcp_auth import MCPOAuthClient, ACCESS_TOKEN, REFRESH_TOKEN
+
+    class FakeStorage:
+        def __init__(self):
+            self.values = {
+                ("legacy-secret-path", "default", ACCESS_TOKEN): "access",
+                ("legacy-secret-path", "default", REFRESH_TOKEN): "refresh",
+            }
+
+        def get_token(self, agent_name, profile, agent_type="mcp", token_kind=ACCESS_TOKEN):
+            return self.values.get((agent_name, profile, token_kind), "")
+
+        def save_token(self, agent_name, profile, token, agent_type="mcp", token_kind=ACCESS_TOKEN):
+            self.values[(agent_name, profile, token_kind)] = token
+
+        def delete_token(self, agent_name, profile, agent_type="mcp", token_kind=ACCESS_TOKEN):
+            return self.values.pop((agent_name, profile, token_kind), None) is not None
+
+    client = MCPOAuthClient.__new__(MCPOAuthClient)
+    client.storage = FakeStorage()
+    client._storage_key = "opaque-new-key"
+    client._legacy_storage_key = "legacy-secret-path"
+    client.profile = "default"
+    client.token = "access"
+
+    assert client.unlink_token()
+    assert not any(key[0] == "legacy-secret-path" for key in client.storage.values)
+    assert not any(key[0] == "opaque-new-key" for key in client.storage.values)
+    assert client.token is None
